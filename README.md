@@ -30,42 +30,13 @@ A virtual model, `omlx/auto`, that routes each prompt to a model tier chosen by 
 
 The tier is stored as router state, so the choice follows the session tree. Tool follow-ups, retries and compaction requests stay on the model that already answered, which keeps the prompt cache valid.
 
-```mermaid
-sequenceDiagram
-    actor You
-    participant Pi as pi
-    participant Router as omlx-router<br/>(route())
-    participant oMLX as oMLX<br/>clef-flash-4bit
-    participant LLM as Routed model<br/>(e.g. claude-opus-5.5)
+![Sequence diagram: a prompt goes through regex rules, the follow-up check and the oMLX classifier to pick a model; tool calls reuse that model](docs/routing-sequence.svg)
 
-    You->>Pi: Send prompt (omlx/auto selected)
-    Pi->>Router: route(reason = "user")
+The diagram source is [`docs/routing-sequence.mmd`](docs/routing-sequence.mmd). To regenerate the SVG after editing it (needs Node and a Chromium-based browser):
 
-    alt A regex rule matches
-        Router->>Router: tier = rule's category
-    else Short follow-up and a tier is already stored
-        Router->>Router: keep the stored tier
-    else Classifier enabled
-        Router->>oMLX: POST /v1/systemone<br/>one choice question, one option per category
-        alt Answered in time, confidence >= minConfidence
-            oMLX-->>Router: tier + probabilities
-        else Timeout, error or low confidence
-            oMLX-->>Router: (no usable answer)
-            Router->>Router: tier = default
-        end
-    end
-
-    Router->>Router: pick a model from the tier<br/>(first or random, per categoryStrategies)
-    Router-->>Pi: model + thinking level + tier saved as state
-    Pi->>LLM: Send request
-    LLM-->>Pi: Tool call
-
-    Note over Pi,Router: reason = "continuation": no classification,<br/>the model that already answered is reused
-    Pi->>Router: route(reason = "continuation")
-    Router-->>Pi: same model (prompt cache stays valid)
-    Pi->>LLM: Send tool result
-    LLM-->>Pi: Final answer
-    Pi-->>You: Response
+```bash
+echo '{"executablePath":"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}' > /tmp/pptr.json
+PUPPETEER_SKIP_DOWNLOAD=1 npx -y @mermaid-js/mermaid-cli -i docs/routing-sequence.mmd -o docs/routing-sequence.svg -p /tmp/pptr.json -b white
 ```
 
 Each classifier call adds about 0.3 seconds before the first token when the model is warm, and about 1 second on the first call.

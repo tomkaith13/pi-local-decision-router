@@ -26,7 +26,8 @@ A virtual model, `omlx/auto`, that routes each prompt to a model tier chosen by 
 1. **Regex rules first.** If a rule matches the prompt, its tier is used and the classifier is skipped.
 2. **Short follow-ups stay put.** "yes", "go on" and similar replies (up to `followUpMaxChars`) keep the tier of the turn they belong to.
 3. **The classifier decides.** The prompt goes to `POST <serverUrl>/v1/systemone` as one `choice` question (`tier`) with the tiers as options. The answer is accepted when its confidence is at least `minConfidence`.
-4. **Fallback.** If the classifier fails, times out or is unsure, the request goes to `default`.
+4. **Long prompts use a hosted model.** A prompt longer than `classifier.localMaxChars` goes to the chat model in `classifier.remote.model` instead, if one is set. The local model slows down on long input (about 3.5 s at 16,000 characters), and long prompts are often hard tasks, so accuracy matters more than cost there. The hosted model gets the same category descriptions and the start and end of the prompt. If it fails, the local model reads the first `localMaxChars` characters.
+5. **Fallback.** If the classifier fails, times out or is unsure, the request goes to `default`.
 
 The tier is stored as router state, so the choice follows the session tree. Tool follow-ups, retries and compaction requests stay on the model that already answered, which keeps the prompt cache valid.
 
@@ -87,6 +88,9 @@ The config file has the same shape as pi-bifrost's `bifrost.json`. Copy `omlx-ro
 | `classifier.timeoutMs` | yes | Classifier request timeout (5000) |
 | `classifier.stickyFollowUps`, `followUpMaxChars` | new | Short replies keep the current category (true, 60) |
 | `classifier.maxPromptChars` | new | Prompt length sent to the classifier (16000) |
+| `classifier.localMaxChars` | new | Prompts longer than this go to `classifier.remote` instead of oMLX (10000) |
+| `classifier.remote.model` | new | A hosted Pi model (`provider/model`) that classifies long prompts, for example `openrouter/anthropic/claude-haiku-5.5`. Unset: long prompts stay on oMLX |
+| `classifier.remote.timeoutMs`, `classifier.remote.maxPromptChars` | new | Timeout (20000) and the length sent to the remote model (40000) |
 
 Set `OMLX_ROUTER_CONFIG` to load the config from another path. Set `OMLX_ROUTER_DEBUG=1` to log each routing decision to stderr.
 
@@ -99,8 +103,9 @@ Set `OMLX_ROUTER_CONFIG` to load the config from another path. Set `OMLX_ROUTER_
 | `on` | Select `omlx/auto`. The model you were using is remembered |
 | `off` | Switch back to the model you were using before `on` |
 | `classifier on` / `classifier off` | Keep `omlx/auto` selected but use or skip the oMLX classifier. With it off, only the rules and `default` decide, and oMLX is never called |
+| `classifier test remote [prompt]` | Check the hosted classifier for long prompts. It makes **one small paid call** to `classifier.remote.model` |
 | `classifier test [prompt]` | **Check the connection to oMLX.** Runs a real classification and reports each step (config, server reachable, API key accepted, model loaded, answer, latency), so a failure points at the cause |
-| `status` | Show whether the router is selected, the classifier switch, whether oMLX answers, and the config path |
+| `status` | Show whether the router is selected, the classifier switch, the remote classifier, whether oMLX answers, and the config path |
 | `test <prompt>` | Show the category and model a prompt would get (rule, classifier or fallback). It calls no routed model, but a failing classifier shows up as a fallback; use `classifier test` to find out why |
 
 The `classifier on/off` switch and the model remembered by `on` are saved in the session, so they survive a restart or `/reload`. They don't change the config file.

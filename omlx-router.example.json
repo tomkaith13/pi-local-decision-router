@@ -17,6 +17,8 @@
     "stickyFollowUps": true,
     "followUpMaxChars": 60,
     "maxPromptChars": 16000,
+    "localMaxChars": 10000,
+    "remote": { "model": "openrouter/anthropic/claude-haiku-5.5", "timeoutMs": 20000, "maxPromptChars": 40000 },
     "criteria": {
       "quick": "Formatting, conversion, extraction, classification, renaming, simple edits, grammar fixes, commit messages, greetings, or any trivial request that does not require reasoning about code behavior.",
       "general": "Writing or modifying production code, implementing features, ordinary refactoring, unit and integration tests, documentation, summaries, explanations, or mixed coding tasks.",

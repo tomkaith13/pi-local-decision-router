@@ -50,7 +50,7 @@ Install straight from GitHub:
 pi install git:github.com/tomkaith13/pi-local-decision-router
 ```
 
-pi clones the repository into `~/.pi/agent/git/` and loads the extension from there. Then restart pi or run `/reload`, and `omlx/auto` appears in `/model`.
+That is all you need for regular use. There is no clone, no `npm install` and no build step: the extension has no runtime dependencies, and pi loads the TypeScript directly. pi installs git packages **without dev dependencies** (the type-check, lint and hook tooling), so the install is under 1 MB. Then restart pi or run `/reload`, and `omlx/auto` appears in `/model`.
 
 | Task | Command |
 |---|---|
@@ -62,14 +62,7 @@ pi clones the repository into `~/.pi/agent/git/` and loads the extension from th
 
 Next, [create the config file](#configure) with your oMLX server URL and API key.
 
-**Working on the extension itself?** Clone the repository and install from the folder instead, so edits apply on the next `/reload`:
-
-```bash
-git clone https://github.com/tomkaith13/pi-local-decision-router.git
-pi install ./pi-local-decision-router
-```
-
-Use only one of the two. If the extension is installed from both GitHub and a local folder, pi renames the duplicate commands (`/omlx-router:1`, `/omlx-router:2`) and plain `/omlx-router` stops working.
+Changing the code? See [Development](#development).
 
 ### Configure
 
@@ -137,7 +130,27 @@ Change `classifier.criteria` in the config to improve a tier, then rerun. Lower 
 
 On the built-in samples, the classifier alone matched 13 of 15 expected tiers. Both misses were low-confidence answers that fell back to `general`.
 
-### Lint and the pre-commit hook
+### Development
+
+You only need this section to change the extension. Regular use needs none of it.
+
+**Run it from a clone.** Install from the folder instead of GitHub, so edits apply on the next `/reload`:
+
+```bash
+git clone https://github.com/tomkaith13/pi-local-decision-router.git
+pi install ./pi-local-decision-router
+```
+
+Use only one of the two installs. If the extension is installed from both GitHub and a local folder, pi renames the duplicate commands (`/omlx-router:1`, `/omlx-router:2`) and plain `/omlx-router` stops working.
+
+**Dev dependencies are optional.** `npm install` in the clone adds TypeScript, ESLint and pi's type definitions (about 200 MB) and turns on the pre-commit hook. Skip it if you only edit and run the extension or run the tests, which need nothing but Node 22.6 or newer.
+
+| You want to | Needs `npm install`? |
+|---|---|
+| Use the extension | No |
+| Edit it and `/reload` | No |
+| Run the tests (`npm test`) | No |
+| Type-check and lint (`npm run lint`), or commit with the lint hook | Yes |
 
 ```bash
 npm install        # installs the tooling and turns the hook on
@@ -146,16 +159,14 @@ npm run typecheck  # tsc only: extensions and scripts strictly, tests with noUnc
 npm run eslint     # typescript-eslint only: type-aware rules on the extension, plain rules on the tests
 ```
 
-`npm install` also sets `core.hooksPath` to `.githooks`, which activates `.githooks/pre-commit`. When a commit stages a `.ts` file, a `tsconfig*.json`, `eslint.config.js` or `package*.json`, the hook runs `npm run lint` and blocks the commit if it fails. A commit that stages none of those (a README edit, say) skips the check. To bypass it once, use `git commit --no-verify`.
+`npm install` also sets `core.hooksPath` to `.githooks`, which activates `.githooks/pre-commit`. When a commit stages a `.ts` file, a `tsconfig*.json`, `eslint.config.js` or `package*.json`, the hook runs `npm run lint` and blocks the commit if it fails. A commit that stages none of those (a README edit, say) skips the check. To bypass it once, use `git commit --no-verify`. The hook checks your working tree, not only what is staged, so a partly staged file is checked as a whole.
 
-The hook checks your working tree, not only what is staged, so a partly staged file is checked as a whole.
-
-The tooling is in `devDependencies`, which pi does not install (it installs git packages with `--omit=dev`), so installing the extension stays small. `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` are `peerDependencies` because pi provides them at run time; they are installed here only for their types.
+The tooling is in `devDependencies`, which pi does not install. `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` are `peerDependencies` because pi provides them at run time; they are installed in a clone only for their types.
 
 ### Tests
 
 ```bash
-npm test        # 112 tests, about 0.2 s, needs Node 22.6 or newer; they use no dependencies
+npm test        # 112 tests, about 0.2 s; needs Node 22.6 or newer, no npm install
 ```
 
 No test calls a real model. oMLX is replaced by a stubbed `fetch`, the hosted classifier and the routed models by a fake pi model registry, and pi itself by a fake `ExtensionAPI`. The test helpers also replace `fetch` with a guard, and each test fails if it made a call that was not stubbed, even though the router would otherwise catch the error and fall back. The tests don't read `~/.pi/agent/` either: they write a temporary config file.

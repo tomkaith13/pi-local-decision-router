@@ -28,19 +28,23 @@
   "models": {
     "quick": [
       "openrouter/anthropic/claude-haiku-5.5",
-      "openrouter/z-ai/glm-5.4"
+      "openrouter/z-ai/glm-5.4",
+      "openrouter/deepseek/deepseek-v4-flash",
+      "openrouter/deepseek/deepseek-v4.1-flash"
     ],
     "frontier": [
       "openrouter/anthropic/claude-opus-5.5",
       "openrouter/openai/gpt-6.2-astra",
       "openrouter/moonshotai/kimi-k3.1-pro",
-      "openrouter/google/gemini-4-hydrogen"
+      "openrouter/google/gemini-4-hydrogen",
+      "openrouter/google/gemini-4-neon",
+      "openrouter/moonshotai/kimi-k3"
     ],
     "general": [
       "openrouter/anthropic/claude-sonnet-5.5",
       "openrouter/openai/gpt-6.2-sol",
-      "openrouter/moonshotai/kimi-k3",
-      "openrouter/google/gemini-4-neon"
+      "openrouter/deepseek/deepseek-v3.2",
+      "openrouter/deepseek/deepseek-v4-pro"
     ]
   },
   "rules": [

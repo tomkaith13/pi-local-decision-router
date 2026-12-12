@@ -40,7 +40,16 @@ echo '{"executablePath":"/Applications/Google Chrome.app/Contents/MacOS/Google C
 PUPPETEER_SKIP_DOWNLOAD=1 npx -y @mermaid-js/mermaid-cli -i docs/routing-sequence.mmd -o docs/routing-sequence.svg -p /tmp/pptr.json -b white
 ```
 
-Each classifier call adds about 0.3 seconds before the first token when the model is warm, and about 1 second on the first call.
+A classifier call adds to the time before the first token. With `clef-flash-4bit` on an M5, once warm:
+
+| Prompt length | Local classifier (oMLX) |
+|---|---|
+| Up to about 250 characters | 0.36 s |
+| 1,000 characters | 0.5 s |
+| 4,000 characters | 1.2 s |
+| 16,000 characters | 3.5 s |
+
+The first call after oMLX has been idle takes about 0.8 to 0.9 s. That is why prompts over `localMaxChars` go to the hosted classifier when one is configured: a hosted call took about 0.6 to 0.7 s for a 14,000-character prompt in our test. A prompt that matches a rule costs about 1 ms and calls no model.
 
 ### Install
 

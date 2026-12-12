@@ -51,6 +51,66 @@ A classifier call adds to the time before the first token. With `clef-flash-4bit
 
 The first call after oMLX has been idle takes about 0.8 to 0.9 s. That is why prompts over `localMaxChars` go to the hosted classifier when one is configured: a hosted call took about 0.6 to 0.7 s for a 14,000-character prompt in our test. A prompt that matches a rule costs about 1 ms and calls no model.
 
+### Classifier request and response
+
+The classifier is one HTTP call per prompt, made by `classify()` in `extensions/omlx-router/classify.ts`:
+
+```bash
+curl -X POST http://127.0.0.1:8686/v1/systemone \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer $OMLX_API_KEY" \
+  -d '{
+    "model": "clef-flash-4bit",
+    "state": { "prompt": "what does the ?? operator do in TypeScript?" },
+    "questions": {
+      "tier": {
+        "type": "choice",
+        "instructions": "Which model tier best fits this coding-agent request? Judge task complexity and consequence, not stated preference or price.",
+        "criteria": {
+          "quick": "...",
+          "general": "...",
+          "frontier": "..."
+        }
+      }
+    }
+  }'
+```
+
+**Sent:**
+
+- `model`: `classifier.model`.
+- `state.prompt`: the user's prompt, cut to `classifier.maxPromptChars` (default 16,000 characters).
+- `questions.tier`: one `choice` question. Its `criteria` is `classifier.criteria`, one description per tier. The options are the tier names.
+- `Authorization: Bearer <classifier.apiKey>`.
+
+**Received:**
+
+```json
+{
+  "model": "clef-flash-4bit",
+  "answers": {
+    "tier": {
+      "type": "choice",
+      "choice": "quick",
+      "confidence": 0.89,
+      "probabilities": { "quick": 0.89, "general": 0.09, "frontier": 0.02 }
+    }
+  }
+}
+```
+
+- `choice` is the tier with the highest probability. It must be one of the configured tiers.
+- `confidence` is the probability of `choice`. The answer is used only if it is at least `classifier.minConfidence` (default 0.6).
+- `probabilities` is optional in the code. If it is missing, only `choice` is recorded.
+
+**Failures** (the prompt then goes to the `default` tier):
+
+- Non-2xx status, such as 401 for a bad key or 404 for an unknown model: the error text is logged.
+- No answer within `classifier.timeoutMs` (default 5000 ms), or the server is down.
+- `model` in the response differs from the request, `answers.tier` is missing or not a `choice`, `choice` is not a configured tier, or `confidence` is not a number: rejected as an unexpected response.
+
+To check the call by hand, use `/omlx-router classifier test` in pi, or the curl above with a real key.
+
 ### Install
 
 Install straight from GitHub:

@@ -13,7 +13,7 @@
  * shaped like ~/.pi/agent/bifrost.json. `models` and `rules` default to
  * bifrost.json when omitted. See omlx-router.example.json.
  */
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -250,7 +250,7 @@ export async function classify(
 	}
 	if (!(answer.choice in config.tiers)) throw new Error(`classifier chose unknown tier "${answer.choice}"`);
 	const confidence = answer.confidence;
-	if (!Number.isFinite(confidence)) throw new Error("classifier answer has no confidence");
+	if (typeof confidence !== "number" || !Number.isFinite(confidence)) throw new Error("classifier answer has no confidence");
 	return { tier: answer.choice, confidence, probabilities: answer.probabilities ?? { [answer.choice]: confidence } };
 }
 
@@ -392,6 +392,7 @@ export function pickModel(config: RouterConfig, tier: string): { provider: strin
 	if (available.length === 0) throw new Error(`no models configured for tier "${tier}"`);
 	const strategy = config.categoryStrategies[tier] ?? config.strategy;
 	const chosen = strategy === "random" ? available[Math.floor(Math.random() * available.length)] : available[0];
+	if (chosen === undefined) throw new Error(`no models configured for tier "${tier}"`);
 	return splitModelRef(chosen, config.virtual.provider);
 }
 
@@ -665,7 +666,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			const started = performance.now();
-			const remote = config.remote ? (text: string) => classifyRemote(config, text, ctx.modelRegistry as unknown as RemoteRegistry, request.signal) : undefined;
+			const remote = config.remote ? (text: string) => classifyRemote(config, text, ctx.modelRegistry, request.signal) : undefined;
 			const outcome = await chooseTier(config, lastUserText(request.messages), request.state, Boolean(request.previous), classifierOn(config), remote);
 			debug("classified", {
 				tier: outcome.tier,
@@ -686,7 +687,7 @@ function routeTo(
 	ctx: RouteContext,
 	config: RouterConfig,
 	tier: string,
-	thinkingLevel: string,
+	thinkingLevel: ModelThinkingLevel,
 	state?: RouterState,
 ) {
 	const { provider, id } = pickModel(config, tier);

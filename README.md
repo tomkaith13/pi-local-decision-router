@@ -137,10 +137,25 @@ Change `classifier.criteria` in the config to improve a tier, then rerun. Lower 
 
 On the built-in samples, the classifier alone matched 13 of 15 expected tiers. Both misses were low-confidence answers that fell back to `general`.
 
+### Lint and the pre-commit hook
+
+```bash
+npm install        # installs the tooling and turns the hook on
+npm run lint       # type-check (strict) and ESLint
+npm run typecheck  # tsc only: extensions and scripts strictly, tests with noUncheckedIndexedAccess off
+npm run eslint     # typescript-eslint only: type-aware rules on the extension, plain rules on the tests
+```
+
+`npm install` also sets `core.hooksPath` to `.githooks`, which activates `.githooks/pre-commit`. When a commit stages a `.ts` file, a `tsconfig*.json`, `eslint.config.js` or `package*.json`, the hook runs `npm run lint` and blocks the commit if it fails. A commit that stages none of those (a README edit, say) skips the check. To bypass it once, use `git commit --no-verify`.
+
+The hook checks your working tree, not only what is staged, so a partly staged file is checked as a whole.
+
+The tooling is in `devDependencies`, which pi does not install (it installs git packages with `--omit=dev`), so installing the extension stays small. `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` are `peerDependencies` because pi provides them at run time; they are installed here only for their types.
+
 ### Tests
 
 ```bash
-npm test        # 112 tests, about 0.2 s, needs Node 22.6 or newer, no dependencies
+npm test        # 112 tests, about 0.2 s, needs Node 22.6 or newer; they use no dependencies
 ```
 
 No test calls a real model. oMLX is replaced by a stubbed `fetch`, the hosted classifier and the routed models by a fake pi model registry, and pi itself by a fake `ExtensionAPI`. The test helpers also replace `fetch` with a guard, and each test fails if it made a call that was not stubbed, even though the router would otherwise catch the error and fall back. The tests don't read `~/.pi/agent/` either: they write a temporary config file.
@@ -161,3 +176,5 @@ No test calls a real model. oMLX is replaced by a stubbed `fetch`, the hosted cl
 - `omlx-router.example.json`: config reference
 - `scripts/eval-omlx-router.ts`: evaluation against a running oMLX
 - `tests/`: the test suite
+- `tsconfig.json`, `tests/tsconfig.json`, `eslint.config.js`: type-check and lint settings
+- `.githooks/pre-commit`: the lint check that runs before a commit

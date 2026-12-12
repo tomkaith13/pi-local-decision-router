@@ -5,6 +5,9 @@
   "description": "Personal pi extensions. Includes omlx-router: a virtual model that routes each prompt to a model tier chosen by a local oMLX decision model.",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.6"
+  },
   "pi": {
     "extensions": [
       "./extensions/omlx-router.ts"
@@ -12,9 +15,22 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/",
-    "eval": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/eval-omlx-router.ts"
+    "eval": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/eval-omlx-router.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tests/tsconfig.json",
+    "eslint": "eslint .",
+    "lint": "npm run typecheck && npm run eslint",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
   },
-  "engines": {
-    "node": ">=22.6"
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
   }
 }

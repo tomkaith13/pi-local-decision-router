@@ -1,0 +1,27 @@
+#!/bin/sh
+# Pre-commit hook: type-check and lint when TypeScript (or its tooling config) is staged.
+# Installed by `npm install` (the "prepare" script sets core.hooksPath to .githooks).
+# Skip once with `git commit --no-verify`.
+#
+# Note: this checks the files in your working tree, not only what is staged, so a
+# partially staged file is checked as a whole.
+
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if ! printf '%s\n' "$staged" | grep -Eq '\.ts$|(^|/)tsconfig[^/]*\.json$|^eslint\.config\.js$|^package(-lock)?\.json$'; then
+	exit 0
+fi
+
+if [ ! -x node_modules/.bin/tsc ] || [ ! -x node_modules/.bin/eslint ]; then
+	echo "pre-commit: TypeScript tooling is not installed. Run 'npm install', or commit with --no-verify." >&2
+	exit 1
+fi
+
+echo "pre-commit: type-checking and linting..."
+if ! npm run --silent lint; then
+	echo >&2
+	echo "pre-commit: lint failed. Fix the errors above, or commit with --no-verify to skip the check." >&2
+	exit 1
+fi

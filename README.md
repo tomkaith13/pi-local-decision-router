@@ -31,7 +31,7 @@ A virtual model, `omlx/auto`, that routes each prompt to a model tier chosen by 
 
 The tier is stored as router state, so the choice follows the session tree. Tool follow-ups, retries and compaction requests stay on the model that already answered, which keeps the prompt cache valid.
 
-![Sequence diagram: a prompt goes through regex rules, the follow-up check and the oMLX classifier to pick a model; tool calls reuse that model](docs/routing-sequence.svg)
+![Sequence diagram: a prompt goes through regex rules, the follow-up check and the classifiers (oMLX, or the hosted model for long prompts, with oMLX as the fallback) to pick a category and model; tool calls reuse that model](docs/routing-sequence.svg)
 
 The diagram source is [`docs/routing-sequence.mmd`](docs/routing-sequence.mmd). To regenerate the SVG after editing it (needs Node and a Chromium-based browser):
 

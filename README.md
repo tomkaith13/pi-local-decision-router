@@ -61,6 +61,17 @@ pi install git:github.com/tomkaith13/pi-local-decision-router
 
 That is all you need for regular use. There is no clone, no `npm install` and no build step: the extension has no runtime dependencies, and pi loads the TypeScript directly. pi installs git packages **without dev dependencies** (the type-check, lint and hook tooling), so the install is under 1 MB. Then restart pi or run `/reload`, and `omlx/auto` appears in `/model`.
 
+**If you also use pi-bifrost, select `omlx/auto` from `/model`.** Do not start pi with `pi --model omlx/auto`. That flag sets the model before either extension has loaded, so pi-bifrost never sees a model change and keeps routing every prompt with its own classifier. `omlx/auto` then never runs, and nothing tells you.
+
+Instead, start pi normally and switch inside the session, in one of these ways:
+
+- Run `/omlx-router on`. It selects `omlx/auto` for you and remembers your previous model, so `/omlx-router off` switches back.
+- Pick `omlx/auto` in `/model`.
+
+Either way pi-bifrost prints `Bifrost pinned` or `Bifrost Auto selected; routing each prompt…` and steps aside for the rest of the session. Check with `/omlx-router status`: its first line should read `router: selected (omlx/auto)`. To confirm a prompt was routed by omlx-router, start pi with `OMLX_ROUTER_DEBUG=1` and look for a `[omlx-router] classified …` line.
+
+Without pi-bifrost, `pi --model omlx/auto` works as expected.
+
 | Task | Command |
 |---|---|
 | Try it for one run, without installing | `pi -e git:github.com/tomkaith13/pi-local-decision-router` |

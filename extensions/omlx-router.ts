@@ -7,18 +7,22 @@
  * tier of the turn they belong to. If the classifier fails or is unsure, the
  * request goes to the fallback tier.
  *
- * Config: ~/.pi/agent/omlx-router.json (path override: OMLX_ROUTER_CONFIG).
- * Tiers and rules default to ~/.pi/agent/bifrost.json when the config file
- * omits them. See omlx-router.example.json.
+ * Config: ~/.pi/agent/omlx-router.json (path override: OMLX_ROUTER_CONFIG),
+ * shaped like ~/.pi/agent/bifrost.json. `models` and `rules` default to
+ * bifrost.json when omitted. See omlx-router.example.json.
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 // ── Config ─────────────────────────────────────────────────────────────────
+//
+// The config file mirrors ~/.pi/agent/bifrost.json: the same `models`,
+// `default`, `strategy`, `categoryStrategies` and `rules` keys, plus a
+// `classifier` block that points at the oMLX decision model and describes,
+// per category, when it should be chosen (`classifier.criteria`).
 
 type Strategy = "first" | "random";
 
@@ -27,13 +31,37 @@ interface RouterRule {
 	readonly tier: string;
 }
 
+interface RawConfig {
+	enabled?: boolean;
+	default?: string;
+	strategy?: Strategy;
+	categoryStrategies?: Record<string, Strategy>;
+	models?: Record<string, string[]>;
+	rules?: { pattern: string; model: string }[];
+	virtual?: { provider?: string; id?: string; name?: string };
+	classifier?: {
+		enabled?: boolean;
+		serverUrl?: string;
+		apiKey?: string;
+		model?: string;
+		minConfidence?: number;
+		timeoutMs?: number;
+		maxPromptChars?: number;
+		stickyFollowUps?: boolean;
+		followUpMaxChars?: number;
+		criteria?: Record<string, string>;
+	};
+}
+
 interface RouterConfig {
 	readonly virtual: { provider: string; id: string; name: string };
+	readonly classifierEnabled: boolean;
 	readonly serverUrl: string;
 	readonly apiKey: string;
 	readonly model: string;
 	readonly tiers: Readonly<Record<string, readonly string[]>>;
 	readonly strategy: Strategy;
+	readonly categoryStrategies: Readonly<Record<string, Strategy>>;
 	readonly rules: readonly RouterRule[];
 	readonly criteria: Readonly<Record<string, string>>;
 	readonly fallbackTier: string;
@@ -44,7 +72,6 @@ interface RouterConfig {
 	readonly maxPromptChars: number;
 }
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const AGENT_DIR = join(homedir(), ".pi", "agent");
 
 const DEFAULT_CRITERIA: Record<string, string> = {
@@ -59,7 +86,6 @@ const DEFAULTS = {
 	apiKey: process.env.OMLX_API_KEY ?? "",
 	model: process.env.OMLX_MODEL ?? "clef-flash-4bit",
 	strategy: "first",
-	criteria: DEFAULT_CRITERIA,
 	fallbackTier: "general",
 	minConfidence: 0.6,
 	timeoutMs: 5000,
@@ -74,20 +100,15 @@ function configPath(): string {
 	return process.env.OMLX_ROUTER_CONFIG ?? join(AGENT_DIR, "omlx-router.json");
 }
 
-function readJson(path: string): unknown {
+function readJson<T>(path: string): T | undefined {
 	if (!existsSync(path)) return undefined;
-	return JSON.parse(readFileSync(path, "utf8"));
+	return JSON.parse(readFileSync(path, "utf8")) as T;
 }
 
-/** Tiers and rules from pi-bifrost's config, used when omlx-router.json omits them. */
-function bifrostDefaults(): { tiers?: Record<string, string[]>; rules?: RouterRule[] } {
+/** `models` and `rules` from pi-bifrost's config, used when omlx-router.json omits them. */
+function bifrostDefaults(): Pick<RawConfig, "models" | "rules" | "categoryStrategies" | "strategy"> {
 	try {
-		const raw = readJson(join(AGENT_DIR, "bifrost.json")) as { models?: Record<string, string[]>; rules?: { pattern: string; model: string }[] } | undefined;
-		if (!raw) return {};
-		return {
-			tiers: raw.models,
-			rules: raw.rules?.map((rule) => ({ pattern: rule.pattern, tier: rule.model })),
-		};
+		return readJson<RawConfig>(join(AGENT_DIR, "bifrost.json")) ?? {};
 	} catch (error) {
 		warn(`cannot read ${join(AGENT_DIR, "bifrost.json")}: ${String(error)}`);
 		return {};
@@ -97,35 +118,42 @@ function bifrostDefaults(): { tiers?: Record<string, string[]>; rules?: RouterRu
 export function loadConfig(): RouterConfig {
 	if (cachedConfig) return cachedConfig;
 	const path = configPath();
-	const file = readJson(path) as Partial<RouterConfig> | undefined;
-	const fallback = bifrostDefaults();
+	const file = readJson<RawConfig>(path);
+	const bifrost = bifrostDefaults();
+	const classifier = file?.classifier;
 
-	const tiers = file?.tiers ?? fallback.tiers;
+	const tiers = file?.models ?? bifrost.models;
 	if (!tiers || Object.keys(tiers).length === 0) {
-		throw new Error(`no model tiers: set "tiers" in ${path} or "models" in ${join(AGENT_DIR, "bifrost.json")}`);
+		throw new Error(`no model categories: set "models" in ${path} or in ${join(AGENT_DIR, "bifrost.json")}`);
 	}
-	const fallbackTier = file?.fallbackTier ?? DEFAULTS.fallbackTier;
-	if (!(fallbackTier in tiers)) {
-		throw new Error(`fallbackTier "${fallbackTier}" is not a configured tier`);
-	}
+	const fallbackTier = file?.default ?? DEFAULTS.fallbackTier;
+	if (!(fallbackTier in tiers)) throw new Error(`default category "${fallbackTier}" is not in "models"`);
+
 	const criteria: Record<string, string> = {};
-	for (const tier of Object.keys(tiers)) criteria[tier] = file?.criteria?.[tier] ?? DEFAULT_CRITERIA[tier] ?? tier;
+	for (const tier of Object.keys(tiers)) criteria[tier] = classifier?.criteria?.[tier] ?? DEFAULT_CRITERIA[tier] ?? tier;
+
+	const rules = (file?.rules ?? bifrost.rules ?? []).map((rule) => ({ pattern: rule.pattern, tier: rule.model }));
+	for (const rule of rules) {
+		if (!(rule.tier in tiers)) warn(`rule /${rule.pattern.slice(0, 40)}/ names unknown category "${rule.tier}"; it is ignored`);
+	}
 
 	cachedConfig = {
 		virtual: { ...DEFAULTS.virtual, ...file?.virtual },
-		serverUrl: file?.serverUrl ?? DEFAULTS.serverUrl,
-		apiKey: file?.apiKey ?? DEFAULTS.apiKey,
-		model: file?.model ?? DEFAULTS.model,
+		classifierEnabled: file?.enabled !== false && classifier?.enabled !== false,
+		serverUrl: classifier?.serverUrl ?? DEFAULTS.serverUrl,
+		apiKey: classifier?.apiKey ?? DEFAULTS.apiKey,
+		model: classifier?.model ?? DEFAULTS.model,
 		tiers,
-		strategy: file?.strategy ?? DEFAULTS.strategy,
-		rules: file?.rules ?? fallback.rules ?? [],
+		strategy: file?.strategy ?? bifrost.strategy ?? DEFAULTS.strategy,
+		categoryStrategies: file?.categoryStrategies ?? bifrost.categoryStrategies ?? {},
+		rules,
 		criteria,
 		fallbackTier,
-		minConfidence: file?.minConfidence ?? DEFAULTS.minConfidence,
-		timeoutMs: file?.timeoutMs ?? DEFAULTS.timeoutMs,
-		stickyFollowUps: file?.stickyFollowUps ?? DEFAULTS.stickyFollowUps,
-		followUpMaxChars: file?.followUpMaxChars ?? DEFAULTS.followUpMaxChars,
-		maxPromptChars: file?.maxPromptChars ?? DEFAULTS.maxPromptChars,
+		minConfidence: classifier?.minConfidence ?? DEFAULTS.minConfidence,
+		timeoutMs: classifier?.timeoutMs ?? DEFAULTS.timeoutMs,
+		stickyFollowUps: classifier?.stickyFollowUps ?? DEFAULTS.stickyFollowUps,
+		followUpMaxChars: classifier?.followUpMaxChars ?? DEFAULTS.followUpMaxChars,
+		maxPromptChars: classifier?.maxPromptChars ?? DEFAULTS.maxPromptChars,
 	};
 	return cachedConfig;
 }
@@ -226,6 +254,8 @@ export async function chooseTier(
 		return { tier: state.tier };
 	}
 
+	if (!config.classifierEnabled) return { tier: config.fallbackTier, state: { tier: config.fallbackTier, source: "fallback" } };
+
 	try {
 		const decision = await classify(config, prompt);
 		if (decision.confidence >= config.minConfidence) {
@@ -242,7 +272,8 @@ export function pickModel(config: RouterConfig, tier: string): { provider: strin
 	const candidates = config.tiers[tier] ?? [];
 	const available = candidates.length > 0 ? candidates : config.tiers[config.fallbackTier] ?? [];
 	if (available.length === 0) throw new Error(`no models configured for tier "${tier}"`);
-	const chosen = config.strategy === "random" ? available[Math.floor(Math.random() * available.length)] : available[0];
+	const strategy = config.categoryStrategies[tier] ?? config.strategy;
+	const chosen = strategy === "random" ? available[Math.floor(Math.random() * available.length)] : available[0];
 	const slash = chosen.indexOf("/");
 	// "openrouter/anthropic/claude-haiku-5.5" is provider "openrouter", id "anthropic/claude-haiku-5.5".
 	return slash > 0 ? { provider: chosen.slice(0, slash), id: chosen.slice(slash + 1) } : { provider: config.virtual.provider, id: chosen };

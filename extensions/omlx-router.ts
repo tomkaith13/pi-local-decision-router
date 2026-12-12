@@ -246,6 +246,7 @@ export async function chooseTier(
 	prompt: string,
 	state: RouterState | undefined,
 	hasPreviousResponse: boolean,
+	classifierEnabled: boolean = config.classifierEnabled,
 ): Promise<RouteOutcome> {
 	const rule = matchRule(config, prompt);
 	if (rule) return { tier: rule, state: { tier: rule, source: "regex" } };
@@ -254,7 +255,7 @@ export async function chooseTier(
 		return { tier: state.tier };
 	}
 
-	if (!config.classifierEnabled) return { tier: config.fallbackTier, state: { tier: config.fallbackTier, source: "fallback" } };
+	if (!classifierEnabled) return { tier: config.fallbackTier, state: { tier: config.fallbackTier, source: "fallback" } };
 
 	try {
 		const decision = await classify(config, prompt);
@@ -287,7 +288,225 @@ function warn(message: string): void {
 	console.error(`[omlx-router] ${message}`);
 }
 
+// ── Runtime switches (/omlx-router) ────────────────────────────────────────
+
+const STATE_ENTRY = "omlx-router";
+
+interface RuntimeState {
+	/** Overrides `classifier.enabled` from the config file. Undefined = use the config. */
+	classifier?: boolean;
+	/** Model selected before `/omlx-router on`, restored by `/omlx-router off`. */
+	previous?: { provider: string; id: string };
+}
+
+const runtime: RuntimeState = {};
+
+const SUBCOMMANDS = ["on", "off", "status", "test", "classifier on", "classifier off", "classifier test"];
+
+const HELP = [
+	"/omlx-router on              select omlx/auto (remembers the current model)",
+	"/omlx-router off             switch back to the model used before",
+	"/omlx-router classifier on|off   use or skip the oMLX classifier; rules and default still apply",
+	"/omlx-router classifier test [prompt]   check the connection to oMLX step by step with a real classification",
+	"/omlx-router status          show the switches, config and whether oMLX answers",
+	"/omlx-router test <prompt>   show the tier and model a prompt would get; calls no routed model",
+].join("\n");
+
+function classifierOn(config: RouterConfig): boolean {
+	return runtime.classifier ?? config.classifierEnabled;
+}
+
+type CommandContext = {
+	ui: { notify(message: string, level?: "info" | "warning" | "error"): void };
+	model?: Model<Api>;
+	modelRegistry: RouteContext["modelRegistry"] & { getAll(): Model<Api>[] };
+	sessionManager: { getEntries(): { type: string; customType?: string; data?: unknown }[] };
+};
+
+function findModel(ctx: CommandContext, provider: string, id: string): Model<Api> | undefined {
+	return ctx.modelRegistry.find(provider, id) ?? ctx.modelRegistry.getAll().find((model) => model.provider === provider && model.id === id);
+}
+
+async function oMlxStatus(config: RouterConfig): Promise<string> {
+	try {
+		const response = await fetch(`${config.serverUrl.replace(/\/$/, "")}/v1/models`, {
+			headers: { authorization: `Bearer ${config.apiKey}` },
+			signal: AbortSignal.timeout(2000),
+		});
+		if (response.status === 401) return `reachable, but the API key was rejected (HTTP 401)`;
+		if (!response.ok) return `reachable, HTTP ${response.status}`;
+		const body = (await response.json()) as { data?: { id: string }[] };
+		const ids = body.data?.map((model) => model.id) ?? [];
+		return ids.includes(config.model) ? `reachable, model ${config.model} is loaded` : `reachable, but model ${config.model} is not listed (found: ${ids.join(", ") || "none"})`;
+	} catch (error) {
+		return `not reachable (${String(error).replace(/^\w*Error: /, "")})`;
+	}
+}
+
+const TEST_PROMPT = "design a retry and circuit-breaker strategy across the services";
+
+function hintFor(message: string, config: RouterConfig): string {
+	if (/HTTP 401/.test(message)) return "check classifier.apiKey (or OMLX_API_KEY) against the key in oMLX's settings";
+	if (/HTTP 404/.test(message)) return `classifier.model "${config.model}" must be a model name that oMLX lists in /v1/models`;
+	if (/HTTP 400/.test(message)) return "oMLX rejected the request; the model may not be a decision model";
+	if (/timeout|aborted/i.test(message)) return `no answer within ${config.timeoutMs} ms; the model may still be loading, so retry, or raise classifier.timeoutMs`;
+	if (/fetch failed|ECONNREFUSED|connect/i.test(message)) return `is oMLX running? check classifier.serverUrl (${config.serverUrl})`;
+	return "see the message above";
+}
+
+/** Step-by-step connection check. Unlike routing, it never falls back: every failure is reported. */
+export async function testClassifier(config: RouterConfig, prompt: string, switchedOn: boolean): Promise<{ ok: boolean; lines: string[] }> {
+	const lines: string[] = [];
+	const step = (ok: boolean, text: string) => lines.push(`${ok ? "✓" : "✗"} ${text}`);
+	const fail = (hint: string) => {
+		lines.push(`  → ${hint}`);
+		lines.push("Not connected: the router will fall back to the default category until this is fixed.");
+		return { ok: false, lines };
+	};
+
+	step(true, `config: ${configPath()}${existsSync(configPath()) ? "" : " (not found, using defaults)"}`);
+	if (!config.apiKey) step(false, "no API key set (classifier.apiKey or OMLX_API_KEY); oMLX will probably reject the request");
+	if (!switchedOn) lines.push("  note: the classifier is switched off (/omlx-router classifier on); this test runs anyway");
+
+	// 1. Server, key and model
+	let ids: string[];
+	try {
+		const response = await fetch(`${config.serverUrl.replace(/\/$/, "")}/v1/models`, {
+			headers: { authorization: `Bearer ${config.apiKey}` },
+			signal: AbortSignal.timeout(3000),
+		});
+		if (response.status === 401) {
+			step(false, `oMLX at ${config.serverUrl} rejected the API key (HTTP 401)`);
+			return fail("check classifier.apiKey (or OMLX_API_KEY) against the key in oMLX's settings");
+		}
+		if (!response.ok) {
+			step(false, `oMLX at ${config.serverUrl} answered HTTP ${response.status} for /v1/models`);
+			return fail("is this the oMLX server URL and port?");
+		}
+		ids = ((await response.json()) as { data?: { id: string }[] }).data?.map((model) => model.id) ?? [];
+	} catch (error) {
+		const reason = String(error).replace(/^\w*Error: /, "");
+		step(false, `cannot reach oMLX at ${config.serverUrl} (${reason})`);
+		return fail(hintFor(reason, config));
+	}
+	step(true, `oMLX reachable at ${config.serverUrl}, API key accepted`);
+	if (!ids.includes(config.model)) {
+		step(false, `model "${config.model}" is not listed by oMLX (found: ${ids.join(", ") || "none"})`);
+		return fail("set classifier.model to one of the names above, or download and load the model in oMLX");
+	}
+	step(true, `model "${config.model}" is loaded`);
+
+	// 2. A real classification, twice: the first call can include model warm-up.
+	const timings: number[] = [];
+	let decision: Decision | undefined;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const started = performance.now();
+		try {
+			decision = await classify(config, prompt);
+			timings.push(Math.round(performance.now() - started));
+		} catch (error) {
+			const reason = String(error).replace(/^Error: /, "");
+			step(false, `classification ${attempt === 0 ? "" : "(second call) "}failed: ${reason}`);
+			return fail(hintFor(reason, config));
+		}
+	}
+	const probabilities = Object.entries(decision!.probabilities).map(([tier, value]) => `${tier} ${value.toFixed(2)}`).join("  ");
+	step(true, `classified "${prompt.slice(0, 50)}${prompt.length > 50 ? "…" : ""}" as ${decision!.tier} (confidence ${decision!.confidence.toFixed(2)}; ${probabilities})`);
+	step(true, `latency: ${timings[0]} ms first call, ${timings[1]} ms second call`);
+	if (decision!.confidence < config.minConfidence) {
+		lines.push(`  note: confidence is below minConfidence ${config.minConfidence}, so routing this prompt would use "${config.fallbackTier}"`);
+	}
+	lines.push("Connected: the oMLX classifier is working.");
+	return { ok: true, lines };
+}
+
+async function handleCommand(pi: ExtensionAPI, args: string, ctx: CommandContext): Promise<void> {
+	const say = (message: string, level: "info" | "warning" | "error" = "info") => ctx.ui.notify(message, level);
+	const [command = "", ...rest] = args.trim().split(/\s+/);
+	const { provider, id } = DEFAULTS.virtual;
+
+	switch (command) {
+		case "on": {
+			const router = findModel(ctx, provider, id);
+			if (!router) return say(`${provider}/${id} is not registered`, "error");
+			const current = ctx.model;
+			if (current && !(current.provider === provider && current.id === id)) {
+				runtime.previous = { provider: current.provider, id: current.id };
+				pi.appendEntry(STATE_ENTRY, { ...runtime });
+			}
+			if (!(await pi.setModel(router))) return say(`could not select ${provider}/${id}`, "error");
+			return say(`omlx-router on: ${provider}/${id} selected${runtime.previous ? ` (was ${runtime.previous.provider}/${runtime.previous.id})` : ""}`);
+		}
+		case "off": {
+			const target = runtime.previous && findModel(ctx, runtime.previous.provider, runtime.previous.id);
+			if (!target) return say("no earlier model is remembered; pick one with /model", "warning");
+			if (!(await pi.setModel(target))) return say(`could not select ${target.provider}/${target.id}`, "error");
+			return say(`omlx-router off: back on ${target.provider}/${target.id}`);
+		}
+		case "classifier": {
+			const value = rest[0];
+			if (value === "test") {
+				const config = loadConfig();
+				const result = await testClassifier(config, rest.slice(1).join(" ") || TEST_PROMPT, classifierOn(config));
+				return say(result.lines.join("\n"), result.ok ? "info" : "error");
+			}
+			if (value !== "on" && value !== "off") return say("usage: /omlx-router classifier on|off|test [prompt]", "warning");
+			runtime.classifier = value === "on";
+			pi.appendEntry(STATE_ENTRY, { ...runtime });
+			return say(
+				value === "on"
+					? "classifier on: new prompts are classified by oMLX"
+					: `classifier off: no oMLX calls; rules, then default (${loadConfig().fallbackTier}) decide`,
+			);
+		}
+		case "status": {
+			const config = loadConfig();
+			const selected = ctx.model?.provider === provider && ctx.model?.id === id;
+			const source = runtime.classifier === undefined ? "config" : "set with /omlx-router";
+			return say(
+				[
+					`router:      ${selected ? "selected" : "not selected"} (${provider}/${id})`,
+					`classifier:  ${classifierOn(config) ? "on" : "off"} (${source})`,
+					`oMLX:        ${config.serverUrl}: ${await oMlxStatus(config)}`,
+					`categories:  ${Object.keys(config.tiers).join(", ")}; default ${config.fallbackTier}; ${config.rules.length} rules`,
+					`config:      ${configPath()}`,
+				].join("\n"),
+			);
+		}
+		case "test": {
+			const prompt = rest.join(" ");
+			if (!prompt) return say("usage: /omlx-router test <prompt>", "warning");
+			const config = loadConfig();
+			const started = performance.now();
+			const outcome = await chooseTier(config, prompt, undefined, false, classifierOn(config));
+			const model = pickModel(config, outcome.tier);
+			const how = outcome.state?.source ?? "sticky";
+			const confidence = outcome.state?.confidence === undefined ? "" : ` ${outcome.state.confidence.toFixed(2)}`;
+			return say(`${outcome.tier} via ${how}${confidence} (${Math.round(performance.now() - started)} ms) -> ${model.provider}/${model.id}`);
+		}
+		default:
+			return say(HELP, command ? "warning" : "info");
+	}
+}
+
 export default function (pi: ExtensionAPI) {
+	pi.registerCommand("omlx-router", {
+		description: "Turn the oMLX router on or off, switch its classifier, show status, or test a prompt",
+		getArgumentCompletions: (prefix: string) => {
+			const items = SUBCOMMANDS.filter((sub) => sub.startsWith(prefix.trimStart())).map((sub) => ({ value: sub, label: sub }));
+			return items.length > 0 ? items : null;
+		},
+		handler: (args: string, ctx: unknown) => handleCommand(pi, args, ctx as CommandContext),
+	});
+
+	// Restore the switches after a restart, reload or resume.
+	pi.on("session_start", (_event, ctx) => {
+		const entries = (ctx as unknown as CommandContext).sessionManager.getEntries();
+		const saved = entries.findLast((entry) => entry.type === "custom" && entry.customType === STATE_ENTRY)?.data as RuntimeState | undefined;
+		runtime.classifier = saved?.classifier;
+		runtime.previous = saved?.previous;
+	});
+
 	pi.registerVirtualModel<RouterState>({
 		...DEFAULTS.virtual,
 		thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
@@ -306,7 +525,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			const started = performance.now();
-			const outcome = await chooseTier(config, lastUserText(request.messages), request.state, Boolean(request.previous));
+			const outcome = await chooseTier(config, lastUserText(request.messages), request.state, Boolean(request.previous), classifierOn(config));
 			debug("classified", {
 				tier: outcome.tier,
 				source: outcome.state?.source ?? "sticky",

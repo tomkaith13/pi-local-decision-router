@@ -73,6 +73,34 @@ The config file has the same shape as pi-bifrost's `bifrost.json`. Copy `omlx-ro
 
 Set `OMLX_ROUTER_CONFIG` to load the config from another path. Set `OMLX_ROUTER_DEBUG=1` to log each routing decision to stderr.
 
+### Commands
+
+`/omlx-router <subcommand>` (Tab completes the subcommands):
+
+| Command | What it does |
+|---|---|
+| `on` | Select `omlx/auto`. The model you were using is remembered |
+| `off` | Switch back to the model you were using before `on` |
+| `classifier on` / `classifier off` | Keep `omlx/auto` selected but use or skip the oMLX classifier. With it off, only the rules and `default` decide, and oMLX is never called |
+| `classifier test [prompt]` | **Check the connection to oMLX.** Runs a real classification and reports each step (config, server reachable, API key accepted, model loaded, answer, latency), so a failure points at the cause |
+| `status` | Show whether the router is selected, the classifier switch, whether oMLX answers, and the config path |
+| `test <prompt>` | Show the category and model a prompt would get (rule, classifier or fallback). It calls no routed model, but a failing classifier shows up as a fallback; use `classifier test` to find out why |
+
+The `classifier on/off` switch and the model remembered by `on` are saved in the session, so they survive a restart or `/reload`. They don't change the config file.
+
+Example of `classifier test`:
+
+```text
+✓ config: /Users/you/.pi/agent/omlx-router.json
+✓ oMLX reachable at http://127.0.0.1:8686, API key accepted
+✓ model "clef-flash-4bit" is loaded
+✓ classified "design a retry and circuit-breaker strategy across…" as frontier (confidence 0.90; quick 0.02  frontier 0.90  general 0.08)
+✓ latency: 809 ms first call, 357 ms second call
+Connected: the oMLX classifier is working.
+```
+
+A failure names the step and the fix, for example `✗ oMLX at http://127.0.0.1:8686 rejected the API key (HTTP 401)` followed by `→ check classifier.apiKey ...`.
+
 ### Tune the classifier
 
 The eval script sends sample prompts through the same rules and classifier as the extension and compares the result with an expected tier:

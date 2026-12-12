@@ -32,13 +32,13 @@
     ],
     "frontier": [
       "openrouter/anthropic/claude-opus-5.5",
-      "openrouter/openai/gpt-6.2-sol",
+      "openrouter/openai/gpt-6.2-astra",
       "openrouter/moonshotai/kimi-k3.1-pro",
       "openrouter/google/gemini-4-hydrogen"
     ],
     "general": [
       "openrouter/anthropic/claude-sonnet-5.5",
-      "openrouter/openai/gpt-6.2-astra",
+      "openrouter/openai/gpt-6.2-sol",
       "openrouter/moonshotai/kimi-k3",
       "openrouter/google/gemini-4-neon"
     ]

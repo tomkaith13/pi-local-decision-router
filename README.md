@@ -148,7 +148,7 @@ OMLX_ROUTER_NO_RULES=1 node --experimental-strip-types scripts/eval-omlx-router.
 
 Change `classifier.criteria` in the config to improve a tier, then rerun. Lower `classifier.minConfidence` to route more prompts by the classifier; raise it to send more to `default`.
 
-On the built-in samples, the classifier alone matched 13 of 15 expected tiers. Both misses were low-confidence answers that fell back to `general`.
+On the built-in samples, the classifier alone matches all 15 expected tiers with the criteria in `omlx-router.example.json`. Before those criteria were tuned it matched 13 of 15: a short syntax question went to `general`, and a request to explain how two components interact fell back to `quick` at confidence 0.55. If your `~/.pi/agent/omlx-router.json` has its own `classifier.criteria`, copy the example's criteria into it to get the same results.
 
 ### Development
 

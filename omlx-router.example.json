@@ -20,9 +20,9 @@
     "localMaxChars": 10000,
     "remote": { "model": "openrouter/anthropic/claude-haiku-5.5", "timeoutMs": 20000, "maxPromptChars": 40000 },
     "criteria": {
-      "quick": "Formatting, conversion, extraction, classification, renaming, simple edits, grammar fixes, commit messages, greetings, or any trivial request that does not require reasoning about code behavior.",
-      "general": "Writing or modifying production code, implementing features, ordinary refactoring, unit and integration tests, documentation, summaries, explanations, or mixed coding tasks.",
-      "frontier": "System architecture, API or database design, distributed systems, migrations, scalability, security audits, threat modeling, code review, complex debugging, production incidents, root-cause analysis, race conditions, memory leaks, complex algorithms, mathematical proofs, or explicit requests for maximum quality."
+      "quick": "Formatting, conversion, extraction, classification, renaming, simple edits, grammar fixes, commit messages, greetings, short factual questions about language syntax or library APIs that a short answer covers, or any trivial request that does not require reasoning about code behavior.",
+      "general": "Writing or modifying production code, implementing features, ordinary refactoring, unit and integration tests, documentation, summaries, explanations of how existing code, modules or scripts in a repo work, or mixed coding tasks.",
+      "frontier": "Designing system architecture or APIs and database schemas, distributed systems, migrations, scalability, security audits, threat modeling, code review, complex debugging, production incidents, root-cause analysis, race conditions, memory leaks, complex algorithms, mathematical proofs, or explicit requests for maximum quality."
     }
   },
   "models": {

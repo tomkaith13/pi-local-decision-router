@@ -33,7 +33,7 @@ interface RouterRule {
 	readonly tier: string;
 }
 
-interface RawConfig {
+export interface RawConfig {
 	enabled?: boolean;
 	default?: string;
 	strategy?: Strategy;
@@ -126,11 +126,27 @@ function bifrostDefaults(): Pick<RawConfig, "models" | "rules" | "categoryStrate
 	}
 }
 
+/** Test hook: forget the config loaded from disk. */
+export function resetConfigCache(): void {
+	cachedConfig = undefined;
+}
+
 export function loadConfig(): RouterConfig {
 	if (cachedConfig) return cachedConfig;
 	const path = configPath();
 	const file = readJson<RawConfig>(path);
-	const bifrost = bifrostDefaults();
+	// bifrost.json only matters for keys the router config omits, so do not read it otherwise.
+	const needsBifrost = !file?.models || !file?.rules || !file?.strategy || !file?.categoryStrategies;
+	cachedConfig = buildConfig(file, needsBifrost ? bifrostDefaults() : {}, path);
+	return cachedConfig;
+}
+
+/** Merge the router config with bifrost's defaults and validate it. No file or network access. */
+export function buildConfig(
+	file: RawConfig | undefined,
+	bifrost: Pick<RawConfig, "models" | "rules" | "categoryStrategies" | "strategy">,
+	path = configPath(),
+): RouterConfig {
 	const classifier = file?.classifier;
 
 	const tiers = file?.models ?? bifrost.models;
@@ -148,7 +164,7 @@ export function loadConfig(): RouterConfig {
 		if (!(rule.tier in tiers)) warn(`rule /${rule.pattern.slice(0, 40)}/ names unknown category "${rule.tier}"; it is ignored`);
 	}
 
-	cachedConfig = {
+	return {
 		virtual: { ...DEFAULTS.virtual, ...file?.virtual },
 		classifierEnabled: file?.enabled !== false && classifier?.enabled !== false,
 		serverUrl: classifier?.serverUrl ?? DEFAULTS.serverUrl,
@@ -174,7 +190,6 @@ export function loadConfig(): RouterConfig {
 				}
 			: undefined,
 	};
-	return cachedConfig;
 }
 
 // ── Classification ─────────────────────────────────────────────────────────
@@ -277,7 +292,8 @@ export function parseTier(reply: string, tiers: readonly string[]): string | und
 	const cleaned = reply.trim().toLowerCase().replace(/^["'`*\s]+|["'`*.\s]+$/g, "");
 	const exact = tiers.find((tier) => tier.toLowerCase() === cleaned);
 	if (exact) return exact;
-	const mentioned = tiers.filter((tier) => new RegExp(`\\b${tier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(reply));
+	// Lookarounds instead of a word boundary, so a category name that starts or ends with a symbol still matches.
+	const mentioned = tiers.filter((tier) => new RegExp(`(?<![\\w])${tier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`, "i").test(reply));
 	return mentioned.length === 1 ? mentioned[0] : undefined;
 }
 
@@ -527,7 +543,7 @@ export async function testClassifier(config: RouterConfig, prompt: string, switc
 }
 
 /** One paid call to the hosted classifier. Unlike routing it reports a failure instead of falling back. */
-async function testRemoteClassifier(config: RouterConfig, prompt: string, registry: RemoteRegistry): Promise<string> {
+export async function testRemoteClassifier(config: RouterConfig, prompt: string, registry: RemoteRegistry): Promise<string> {
 	if (!config.remote) return "No remote classifier is configured. Set classifier.remote.model in " + configPath();
 	const lines = [`remote classifier: ${config.remote.model}, used for prompts over ${config.localMaxChars} characters`, `sent: ${prompt.length} characters`];
 	const started = performance.now();

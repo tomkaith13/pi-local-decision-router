@@ -6,6 +6,15 @@
   "type": "module",
   "license": "MIT",
   "pi": {
-    "extensions": ["./extensions/omlx-router.ts"]
+    "extensions": [
+      "./extensions/omlx-router.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/",
+    "eval": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/eval-omlx-router.ts"
+  },
+  "engines": {
+    "node": ">=22.6"
   }
 }

@@ -137,8 +137,27 @@ Change `classifier.criteria` in the config to improve a tier, then rerun. Lower 
 
 On the built-in samples, the classifier alone matched 13 of 15 expected tiers. Both misses were low-confidence answers that fell back to `general`.
 
+### Tests
+
+```bash
+npm test        # 112 tests, about 0.2 s, needs Node 22.6 or newer, no dependencies
+```
+
+No test calls a real model. oMLX is replaced by a stubbed `fetch`, the hosted classifier and the routed models by a fake pi model registry, and pi itself by a fake `ExtensionAPI`. The test helpers also replace `fetch` with a guard, and each test fails if it made a call that was not stubbed, even though the router would otherwise catch the error and fall back. The tests don't read `~/.pi/agent/` either: they write a temporary config file.
+
+| File | Covers |
+|---|---|
+| `tests/config.test.ts` | Config merging with `bifrost.json`, defaults, validation, rules, the `remote` block |
+| `tests/classify.test.ts` | The oMLX request (URL, key, question, prompt cut), every failure mode, timeout and abort |
+| `tests/remote.test.ts` | The hosted classifier: prompt, clipping, reply parsing, missing model or credentials, errors, timeout |
+| `tests/routing.test.ts` | Rules, follow-ups, confidence, the switch, long prompts, the fallback chain, model picking |
+| `tests/extension.test.ts` | `route()` for each request reason, every `/omlx-router` subcommand, session restore, the connection check |
+
+`npm run eval` runs the sample prompts through the real classifier instead; it needs oMLX running.
+
 ### Files
 
 - `extensions/omlx-router.ts`: the extension
 - `omlx-router.example.json`: config reference
-- `scripts/eval-omlx-router.ts`: offline evaluation
+- `scripts/eval-omlx-router.ts`: evaluation against a running oMLX
+- `tests/`: the test suite

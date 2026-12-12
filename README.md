@@ -8,7 +8,7 @@ A virtual model, `omlx/auto`, that routes each prompt to a model tier chosen by 
 
 ### What you need
 
-- **[oMLX](https://github.com/jundot/omlx)** ([omlx.ai](https://omlx.ai)): an inference server for Apple Silicon that runs MLX models locally. It serves decision models on `POST /v1/systemone` and `POST /v1/decisions`.
+- **[oMLX](https://github.com/jundot/omlx)** ([omlx.ai](https://omlx.ai)): an inference server for Apple Silicon that runs MLX models locally. It serves decision models on `POST /v1/systemone`.
 - **A Clef decision model.** [Clef](https://huggingface.co/Cloudflare/clef-flash) is Cloudflare's decision model: given some input and a set of typed questions, it returns a probability for each allowed option in one forward pass. It is **not a chat model**, so it only works through the decision endpoints above. These MLX conversions run in oMLX:
 
   | Model | Size | Minimum Mac RAM | Notes |

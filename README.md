@@ -43,15 +43,32 @@ Each classifier call adds about 0.3 seconds before the first token when the mode
 
 ### Install
 
-```bash
-pi install /Users/bibin.thomas/personal/pi-extn
-```
-
-To try it without installing:
+Install straight from GitHub:
 
 ```bash
-pi -e /Users/bibin.thomas/personal/pi-extn
+pi install git:github.com/tomkaith13/pi-local-decision-router
 ```
+
+pi clones the repository into `~/.pi/agent/git/` and loads the extension from there. Then restart pi or run `/reload`, and `omlx/auto` appears in `/model`.
+
+| Task | Command |
+|---|---|
+| Try it for one run, without installing | `pi -e git:github.com/tomkaith13/pi-local-decision-router` |
+| Pin a version | `pi install git:github.com/tomkaith13/pi-local-decision-router@<tag-or-commit>` |
+| Update | `pi update --extensions` |
+| Check what is installed | `pi list` |
+| Remove | `pi remove git:github.com/tomkaith13/pi-local-decision-router` |
+
+Next, [create the config file](#configure) with your oMLX server URL and API key.
+
+**Working on the extension itself?** Clone the repository and install from the folder instead, so edits apply on the next `/reload`:
+
+```bash
+git clone https://github.com/tomkaith13/pi-local-decision-router.git
+pi install ./pi-local-decision-router
+```
+
+Use only one of the two. If the extension is installed from both GitHub and a local folder, pi renames the duplicate commands (`/omlx-router:1`, `/omlx-router:2`) and plain `/omlx-router` stops working.
 
 ### Configure
 

@@ -6,6 +6,21 @@ Personal [pi](https://pi.dev) extensions.
 
 A virtual model, `omlx/auto`, that routes each prompt to a model tier chosen by a decision model running on a local oMLX server. Select it in `/model` or start pi with `--model omlx/auto`.
 
+### What you need
+
+- **[oMLX](https://github.com/jundot/omlx)** ([omlx.ai](https://omlx.ai)): an inference server for Apple Silicon that runs MLX models locally. It serves decision models on `POST /v1/systemone` and `POST /v1/decisions`.
+- **A Clef decision model.** [Clef](https://huggingface.co/Cloudflare/clef-flash) is Cloudflare's decision model: given some input and a set of typed questions, it returns a probability for each allowed option in one forward pass. It is **not a chat model**, so it only works through the decision endpoints above. These MLX conversions run in oMLX:
+
+  | Model | Size | Minimum Mac RAM | Notes |
+  |---|---|---|---|
+  | [`mlx-community/clef-flash-4bit`](https://huggingface.co/mlx-community/clef-flash-4bit) | 9B, 6.2 GB | 16 GB | Used by default (`clef-flash-4bit`). Fastest, about 0.3 s per short prompt |
+  | [`mlx-community/clef-flash-8bit`](https://huggingface.co/mlx-community/clef-flash-8bit) | 9B, 10.7 GB | 24 GB | Higher precision |
+  | [`mlx-community/clef-4bit`](https://huggingface.co/mlx-community/clef-4bit) | 27B, 16.3 GB | 32 GB | Higher quality, about 1.4 s per short prompt |
+
+  Original weights: [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash) and [`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef). Sizes and timings are from the model cards, measured on an M5 Max.
+
+  Download one in the oMLX app, or by name from Hugging Face, and set `classifier.model` to the name oMLX shows for it.
+
 ### How routing works
 
 1. **Regex rules first.** If a rule matches the prompt, its tier is used and the classifier is skipped.

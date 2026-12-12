@@ -1,0 +1,11 @@
+{
+  "name": "pi-extn",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal pi extensions. Includes omlx-router: a virtual model that routes each prompt to a model tier chosen by a local oMLX decision model.",
+  "type": "module",
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./extensions/omlx-router.ts"]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "$comment": "Copy to ~/.pi/agent/omlx-router.json. Every key is optional; unset keys take the built-in defaults. Tiers and rules default to ~/.pi/agent/bifrost.json.",
+
+  "serverUrl": "http://127.0.0.1:8686",
+  "apiKey": "<your oMLX API key>",
+  "model": "clef-flash-4bit",
+
+  "tiers": {
+    "quick": ["openrouter/anthropic/claude-haiku-5.5"],
+    "general": ["openrouter/anthropic/claude-sonnet-5.5", "openrouter/openai/gpt-6.2-astra"],
+    "frontier": ["openrouter/anthropic/claude-opus-5.5", "openrouter/openai/gpt-6.2-sol"]
+  },
+  "strategy": "first",
+
+  "rules": [{ "pattern": "(^|\\s)\\/?commit(?:\\s|$)", "tier": "quick" }],
+
+  "criteria": {
+    "quick": "Mechanical or short tasks: commit messages, formatting, simple text or data conversion, proofreading, one-line answers.",
+    "general": "Everyday software work: implementing a feature, fixing a bug, writing or updating tests, explaining or refactoring a single module.",
+    "frontier": "Hard, consequential or wide-reaching work: architecture and design, code review, security audits, subtle debugging, cross-cutting changes."
+  },
+
+  "fallbackTier": "general",
+  "minConfidence": 0.6,
+  "timeoutMs": 5000,
+
+  "stickyFollowUps": true,
+  "followUpMaxChars": 60,
+  "maxPromptChars": 16000
+}

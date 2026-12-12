@@ -4,7 +4,7 @@ sequenceDiagram
     participant Router as omlx-router<br/>(route())
     participant oMLX as oMLX<br/>clef-flash-4bit
     participant Hosted as Hosted classifier<br/>(e.g. Haiku 5.5)
-    participant LLM as Routed model<br/>(e.g. claude-opus-5.5)
+    participant LLM as Routed model, hosted via OpenRouter<br/>(e.g. claude-opus-5.5)
 
     You->>Pi: Send prompt (omlx/auto selected)
     Pi->>Router: route(reason = "user")
@@ -29,7 +29,7 @@ sequenceDiagram
         oMLX-->>Router: category + confidence
     end
 
-    Note over Router: Local answer below minConfidence, or any error or timeout:<br/>category = default
+    Note over Router: Local answer below minConfidence, or any error or timeout:<br/>category = default (a hosted model, not oMLX)
 
     Router->>Router: pick a model from the category<br/>(first or random, per categoryStrategies)
     Router-->>Pi: model + thinking level + category saved as state
